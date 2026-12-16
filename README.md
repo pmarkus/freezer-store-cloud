@@ -107,4 +107,5 @@ make acceptance`.
 
 - `docs/store-api.md`: the store API (fixed).
 - `docs/architecture.md`: how the service is built, its HTTP API, design rules.
+- `docs/rollouts.md`: software rollouts, as the service carries them out today.
 - `docs/features/`: features asked for.
