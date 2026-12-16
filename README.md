@@ -141,4 +141,5 @@ make acceptance`.
 - `docs/architecture.md`: how the service is built, its HTTP API, design rules.
 - `docs/maintenance-approval.md`: how maintenance requests are approved, and how to review them.
 - `docs/rollouts.md`: software rollouts, as the service carries them out today.
+- `docs/energy.md`: the energy screen and `GET /energy`.
 - `docs/features/`: features asked for.
