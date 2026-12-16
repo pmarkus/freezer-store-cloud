@@ -21,7 +21,7 @@ except its own users, so it can run on a laptop.
 | `storeapi.py` | Data shapes of the store API and `StoreApi`, one method per call. |
 | `db.py` | Tables and `Database`, the only code that touches SQLAlchemy sessions. |
 | `sync.py` | Copies freezer states and new readings from the store API to the database. |
-| `maintenance.py` | Decides pending maintenance requests: checks the technician pass and the request. |
+| `maintenance.py` | Decides pending maintenance requests: checks the technician pass (signature, issuer, audience, times, technician) and the request (action, parameters, ranges). Fails closed. |
 | `rollouts.py` | `Rollouts`: in-memory software rollouts, carried out one pass at a time by the worker. |
 | `app.py` | `create_app`, the HTTP API, the dashboard and `Worker`, the background loop. |
 | `static/index.html` | The dashboard: one page that reads the HTTP API. |
@@ -58,6 +58,29 @@ Rollouts follow the store API's own rules (`docs/store-api.md`):
   are made outside the lock that guards the rollouts, so API reads do not wait for them.
 - Rollouts are not persisted: after a restart the list is empty. An install already
   sent to a freezer keeps running there.
+
+### Approval of maintenance requests
+
+`maintenance.py` decides each pending request and fails closed: a request is approved
+only when every check passes; anything else, including an unexpected error while
+checking, is rejected with a reason. A failed read of the store's key leaves the request
+pending for the next pass.
+
+- **Pass.** Signed with the store's key from `GET /technician-pass-key`. The algorithm
+  is that key's (`EdDSA`); the token header never chooses it, and `alg: none` and HMAC
+  tokens are refused. `iss` and `aud` must match the key, and `exp`, `iat`, `sub`, `jti`
+  must be present. `exp` may be at most 30 seconds past and `iat` at most 30 seconds
+  ahead of the service's clock; a lifetime over one hour is refused. `sub` must be a
+  non-empty string, and it is the technician recorded with the decision.
+- **Key.** Cached for an hour. A pass whose signature fails triggers one refetch at most
+  per minute, so a rotated key is picked up without accepting anything unverified.
+- **Request.** `set_setpoint` takes exactly `setpoint_c`, a number from −30.0 to −12.0.
+  `defrost` takes exactly `duration_minutes`, an integer from 5 to 60. Booleans, NaN,
+  infinities, floats for `defrost`, and extra or missing parameters are refused. The
+  freezer named by the request must be one the service knows.
+- **Replay.** A pass may serve several requests: a technician legitimately makes several
+  requests on one visit. Each request is decided once (see `run_once`), and the
+  `jti` of a pass is not tracked.
 
 A freezer is **offline** when the store API says so or when its `last_seen` is more
 than `OFFLINE_AFTER_SECONDS` old. It has an **alarm** when it is warmer than

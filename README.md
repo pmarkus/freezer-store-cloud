@@ -66,6 +66,11 @@ written.
 | `ALARM_ABOVE_C` | `-15` | Warmer than this is an alarm |
 | `DEFROST_ALARM_ABOVE_C` | `0` | The alarm limit while a freezer defrosts |
 
+Maintenance requests from technicians are approved only with a valid technician pass
+(signed by the store's service desk key, for this store, within its validity) and a
+request within the freezer manual's ranges (setpoint −30 to −12 °C, defrost 5 to 60
+minutes). Everything else is rejected, and so is any request the service cannot check.
+
 Software rollouts are started with `POST /rollouts` (`{"version": "2.0.0"}`) and kept
 in memory: a restart empties the rollout list, and installs already sent keep running
 on the freezers.
