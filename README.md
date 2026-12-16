@@ -65,6 +65,7 @@ written.
 | `OFFLINE_AFTER_SECONDS` | `30` | A freezer not seen for this long counts as offline |
 | `ALARM_ABOVE_C` | `-15` | Warmer than this is an alarm |
 | `DEFROST_ALARM_ABOVE_C` | `0` | The alarm limit while a freezer defrosts |
+| `AUTO_ROLLOUT` | `false` | `true` starts a rollout by itself when the store offers newer software (see `docs/rollouts.md`) |
 
 Maintenance requests from technicians are approved only with a valid technician pass
 (signed by the store's service desk key, for this store, within its validity) and a
@@ -76,7 +77,8 @@ decisions.
 
 Software rollouts are started with `POST /rollouts` (`{"version": "2.0.0"}`) and kept
 in memory: a restart empties the rollout list, and installs already sent keep running
-on the freezers.
+on the freezers. With `AUTO_ROLLOUT=true` the service starts a rollout itself for a newer
+version than any freezer runs, once per version; see [`docs/rollouts.md`](docs/rollouts.md#automatic-rollouts).
 
 Keep the SQLite database on local storage. Write-ahead logging (WAL) lets the
 background worker commit a sync while the dashboard reads the previous snapshot.
