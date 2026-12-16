@@ -66,9 +66,12 @@ only when every check passes; anything else, including an unexpected error while
 checking, is rejected with a reason. A failed read of the store's key leaves the request
 pending for the next pass.
 
+The checks, the known limits, the service desk procedure and the operator review are in
+[`maintenance-approval.md`](maintenance-approval.md).
+
 - **Pass.** Signed with the store's key from `GET /technician-pass-key`. The algorithm
   is that key's (`EdDSA`); the token header never chooses it, and `alg: none` and HMAC
-  tokens are refused. `iss` and `aud` must match the key, and `exp`, `iat`, `sub`, `jti`
+  tokens are refused. `iss` must match the key and `aud` must contain this store (an `aud` list is accepted; see the known limits), and `exp`, `iat`, `sub`, `jti`
   must be present. `exp` may be at most 30 seconds past and `iat` at most 30 seconds
   ahead of the service's clock; a lifetime over one hour is refused. `sub` must be a
   non-empty string, and it is the technician recorded with the decision.
