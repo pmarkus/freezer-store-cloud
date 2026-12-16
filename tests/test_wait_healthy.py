@@ -70,7 +70,7 @@ def test_default_timeout_is_30_minutes(fake):
     assert 'DEPLOY_TIMEOUT="${DEPLOY_TIMEOUT:-1800}"' in text
 
 
-@pytest.mark.parametrize("state", ["exited", "dead"])
+@pytest.mark.parametrize("state", ["exited", "dead", "restarting"])
 def test_stopped_container_fails_at_once(fake, state):
     started = time.monotonic()
     result = run(fake, STATE=state, DEPLOY_TIMEOUT=600)

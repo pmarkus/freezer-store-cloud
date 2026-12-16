@@ -4,7 +4,8 @@
 # Exit status:
 #   0  /health answered
 #   1  DEPLOY_TIMEOUT seconds passed without an answer (the caller rolls back)
-#   2  the container stopped (state exited or dead): fails at once, the wait is not spent
+#   2  the container stopped (state exited, dead or restarting, the last being a crash loop under
+#      --restart unless-stopped): fails at once, the wait is not spent
 #
 # Environment:
 #   CONTAINER         container name (required)
@@ -31,7 +32,7 @@ while :; do
     fi
     state="$("$DOCKER" container inspect -f '{{.State.Status}}' "$CONTAINER" 2>/dev/null || echo unknown)"
     case "$state" in
-        exited|dead)
+        exited|dead|restarting)
             echo "wait-healthy: container $CONTAINER is $state; not waiting for /health" >&2
             exit 2
             ;;

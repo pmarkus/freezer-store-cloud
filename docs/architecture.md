@@ -101,8 +101,8 @@ defrost warms it a little. Both are computed when the API is asked.
 
 `make deploy` (admin, host only; see the README) replaces the container and waits for
 `GET /health` with `scripts/wait-healthy.sh`. The wait is bounded by `DEPLOY_TIMEOUT` (default
-1800 s) and returns as soon as `/health` answers. A container that has exited or died fails the
-deploy at once. On timeout the previous image is restarted. The old container gets `STOP_TIMEOUT`
+1800 s) and returns as soon as `/health` answers. A container that has exited, died or is
+restarting (a crash loop under `unless-stopped`) fails the deploy at once. On timeout the previous image is restarted. The old container gets `STOP_TIMEOUT`
 (default 30 s) to stop. The poller `scripts/watch-deploy.sh` runs one deploy at a time, and a
 failed SHA is not retried until origin gets a new commit.
 

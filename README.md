@@ -119,7 +119,7 @@ tagged with the git SHA and `storecloud:local`. It then replaces the container `
 for `GET /health`. The old container gets `STOP_TIMEOUT` seconds (default 30) to stop before it is
 killed. The wait lasts up to `DEPLOY_TIMEOUT` seconds (default 1800, 30 minutes): it returns as
 soon as `/health` answers (polled every 2 seconds by `scripts/wait-healthy.sh`), and fails at once
-if the new container exits. If the new container does not answer in time, it prints the logs,
+if the new container exits or crash-loops (state `restarting`). If the new container does not answer in time, it prints the logs,
 restarts the previous image (`storecloud:previous`) and exits non-zero. `GET /summary` reports the
 running SHA as `version`. The `.env` contents are never printed.
 
