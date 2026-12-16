@@ -91,6 +91,23 @@
   @media (min-width: 900px) { .split { grid-template-columns: 1fr 1fr; } }
   .stack > * + * { margin-top: var(--gap); }
 
+  /* Energy: bars and the hourly trend chart */
+  nav.top { display: flex; gap: 14px; margin-left: auto; font-size: 14px; }
+  nav.top a[aria-current="page"] { color: var(--frost); font-weight: 600; }
+  .bar { position: relative; min-width: 140px; height: 10px; background: var(--night);
+         border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+  .bar i { position: absolute; inset: 0 auto 0 0; background: var(--ice); border-radius: 999px; }
+  .bar.hot i { background: var(--hot); }
+  .cell-bar { display: flex; align-items: center; gap: 10px; }
+  .cell-bar .num { min-width: 64px; text-align: right; }
+  .trend { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+           padding: 12px 12px 6px; }
+  .trend svg { width: 100%; height: auto; display: block; }
+  .trend text { fill: var(--mist); font: 11px var(--mono); }
+  .trend .grid { stroke: var(--line); stroke-width: 1; }
+  .trend .line { fill: none; stroke: var(--ice); stroke-width: 2; stroke-linejoin: round; }
+  .trend .dot { fill: var(--ice); }
+
   /* Reduced motion: no transitions or animations */
   @media (prefers-reduced-motion: reduce) {
     * { transition: none !important; animation: none !important; }
@@ -101,6 +118,10 @@
 <header>
   <h1><a href="#/" style="color:inherit;text-decoration:none"><span id="store">Store</span> · freezers</a></h1>
   <span class="muted" id="synced"></span>
+  <nav class="top" aria-label="Views">
+    <a href="#/" id="nav-dashboard" aria-current="page">Dashboard</a>
+    <a href="#/energy" id="nav-energy">Energy</a>
+  </nav>
 </header>
 <main>
   <div class="banner" id="error" hidden></div>
@@ -139,6 +160,13 @@
   <section id="view-rollout" hidden>
     <a class="back" href="#/">← Back to the dashboard</a>
     <div id="rollout"></div>
+  </section>
+
+  <section id="view-energy" hidden aria-labelledby="energy-title">
+    <a class="back" href="#/">← Back to the dashboard</a>
+    <h2 id="energy-title">Energy · last 24 hours</h2>
+    <div id="energy-status"></div>
+    <div id="energy-body"></div>
   </section>
 </main>
 <script>
@@ -343,15 +371,123 @@ async function showRollout(id) {
 
 function route() {
   const match = location.hash.match(/^#\/rollouts\/(\d+)$/);
-  document.getElementById("view-dashboard").hidden = !!match;
+  const energy = location.hash === "#/energy";
+  document.getElementById("view-dashboard").hidden = !!match || energy;
   document.getElementById("view-rollout").hidden = !match;
+  document.getElementById("view-energy").hidden = !energy;
+  document.getElementById("nav-dashboard").toggleAttribute("aria-current", !match && !energy);
+  document.getElementById("nav-energy").toggleAttribute("aria-current", energy);
   clearTimeout(rolloutTimer);
+  clearTimeout(energyTimer);
   if (match) showRollout(match[1]);
+  else if (energy) showEnergy();
   else refresh();
 }
 
+// Energy view: per-freezer table, bars and the store's hourly trend.
+const ENERGY_HOURS = 24;
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function svgEl(tag, attrs, text) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function trendChart(points) {
+  const width = 640, height = 200, pad = { top: 14, right: 12, bottom: 28, left: 52 };
+  const innerW = width - pad.left - pad.right, innerH = height - pad.top - pad.bottom;
+  const max = Math.max(...points.map(p => p.energy_kwh), 0) || 1;
+  const x = i => pad.left + (points.length === 1 ? innerW / 2 : (i * innerW) / (points.length - 1));
+  const y = v => pad.top + innerH - (v / max) * innerH;
+  const svg = svgEl("svg", { viewBox: `0 0 ${width} ${height}`, role: "img",
+    "aria-labelledby": "trend-title trend-desc" });
+  svg.append(svgEl("title", { id: "trend-title" }, "Store energy per hour"),
+             svgEl("desc", { id: "trend-desc" },
+               `Hourly energy in kWh over the last ${points.length} hours, highest ${max.toFixed(2)} kWh.`));
+  for (const frac of [0, 0.5, 1]) {
+    const yy = y(max * frac);
+    svg.append(svgEl("line", { class: "grid", x1: pad.left, x2: width - pad.right, y1: yy, y2: yy }));
+    svg.append(svgEl("text", { x: pad.left - 6, y: yy + 4, "text-anchor": "end" }, (max * frac).toFixed(1)));
+  }
+  const first = new Date(points[0].hour), last = new Date(points[points.length - 1].hour);
+  const hhmm = d => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  svg.append(svgEl("text", { x: pad.left, y: height - 6 }, hhmm(first)));
+  svg.append(svgEl("text", { x: width - pad.right, y: height - 6, "text-anchor": "end" }, hhmm(last)));
+  const d = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.energy_kwh).toFixed(1)}`).join(" ");
+  svg.append(svgEl("path", { class: "line", d }));
+  points.forEach((p, i) => svg.append(svgEl("circle", { class: "dot", cx: x(i), cy: y(p.energy_kwh), r: 2.5 })));
+  return svg;
+}
+
+function energyTable(freezers) {
+  const table = el("table");
+  const head = el("tr");
+  ["Freezer", "Energy (kWh)", "Share", "Door openings", "Avg temp", ""].forEach(t => head.append(el("th", "", t)));
+  table.append(head);
+  const top = Math.max(...freezers.map(f => f.energy_kwh), 0) || 1;
+  for (const f of freezers) {
+    const row = el("tr");
+    const bar = el("div", "bar" + (f.standout_energy ? " hot" : ""));
+    const fill = el("i");
+    fill.style.width = ((f.energy_kwh / top) * 100).toFixed(1) + "%";
+    bar.append(fill);
+    bar.setAttribute("role", "img");
+    bar.setAttribute("aria-label", `${f.energy_kwh.toFixed(2)} kWh`);
+    const energyCell = el("td");
+    const cell = el("div", "cell-bar");
+    cell.append(el("span", "num", f.energy_kwh.toFixed(2)), bar);
+    energyCell.append(cell);
+    const tags = el("td");
+    if (f.standout_energy) tags.append(el("span", "tag hot", "highest energy"), " ");
+    if (f.standout_doors) tags.append(el("span", "tag warn", "most door openings"));
+    row.append(el("td", "", f.name || f.freezer_id), energyCell,
+               el("td", "num", f.energy_share_pct.toFixed(1) + " %"),
+               el("td", "num", String(f.door_openings)),
+               el("td", "num", degrees(f.avg_temperature_c)), tags);
+    table.append(row);
+  }
+  return table;
+}
+
+let energyTimer = null;
+async function showEnergy() {
+  clearTimeout(energyTimer);
+  const status = document.getElementById("energy-status");
+  const body = document.getElementById("energy-body");
+  if (location.hash !== "#/energy") return;
+  try {
+    const data = await getJson(`/energy?hours=${ENERGY_HOURS}`);
+    status.replaceChildren();
+    showError("");
+    if (!data.freezers.length) {
+      body.replaceChildren(el("div", "empty", "No energy readings in the last 24 hours."));
+    } else {
+      const wrap = el("div", "stack");
+      const total = data.freezers.reduce((sum, f) => sum + f.energy_kwh, 0);
+      const doors = data.freezers.reduce((sum, f) => sum + f.door_openings, 0);
+      wrap.append(
+        el("div", "figures", ""),
+        el("h2", "", "Per freezer"),
+        energyTable(data.freezers),
+        el("h2", "", "Store, hour by hour"),
+        el("div", "trend"));
+      wrap.children[0].append(figure("kWh total", total.toFixed(2)), figure("Door openings", doors),
+                              figure("Freezers", data.freezers.length));
+      if (data.store_by_hour.length) wrap.lastChild.append(trendChart(data.store_by_hour));
+      else wrap.lastChild.append(el("div", "empty", "No hourly figures yet."));
+      body.replaceChildren(wrap);
+    }
+  } catch (problem) {
+    body.replaceChildren();
+    status.replaceChildren(el("div", "banner bad", "Energy figures could not be loaded. The service or the store API is not answering; retrying."));
+  }
+  if (location.hash === "#/energy") energyTimer = setTimeout(showEnergy, 60000);
+}
+
 async function refresh() {
-  if (location.hash.match(/^#\/rollouts\/\d+$/)) return;
+  if (location.hash.match(/^#\/rollouts\/\d+$/) || location.hash === "#/energy") return;
   try {
     const [summary, freezers, versions, rollouts, decisions] = await Promise.all(
       ["/summary", "/freezers", "/software", "/rollouts", "/maintenance-requests?limit=15"].map(getJson));
