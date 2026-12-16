@@ -17,6 +17,9 @@ RUN pip install . \
 USER storecloud
 # The history survives a new image when /data is a volume.
 ENV DATABASE_URL=sqlite:////data/storecloud.db
+# The git SHA of the build, reported as "version" by GET /summary.
+ARG APP_VERSION=dev
+ENV APP_VERSION=$APP_VERSION
 VOLUME /data
 EXPOSE 8000
 

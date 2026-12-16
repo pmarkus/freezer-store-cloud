@@ -12,3 +12,4 @@ class Settings(BaseSettings):
     offline_after_seconds: float = 30.0    # a freezer not seen for this long counts as offline
     alarm_above_c: float = -15.0           # warmer than this raises an alarm
     defrost_alarm_above_c: float = 0.0     # the limit while a freezer defrosts (it warms a little)
+    app_version: str = "dev"               # the build's git SHA, set by the image build (APP_VERSION)

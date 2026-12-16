@@ -47,6 +47,7 @@ class ReadingOut(BaseModel):
 
 
 class Summary(BaseModel):
+    version: str                      # the version of the running service (its git SHA when built by make deploy)
     store: str | None                 # name of the store, once the store API has answered
     freezers: int
     online: int
@@ -205,7 +206,8 @@ def create_app(settings: Settings | None = None, store_api: StoreApi | None = No
         for freezer in freezers:
             software[freezer.software_version] = software.get(freezer.software_version, 0) + 1
         return Summary(
-            store=worker.store_name, freezers=len(freezers), online=online, offline=len(freezers) - online,
+            version=settings.app_version, store=worker.store_name, freezers=len(freezers),
+            online=online, offline=len(freezers) - online,
             alarms=sum(f.alarm for f in freezers), software=software,
             last_sync=_utc(worker.last_sync) if worker.last_sync else None, sync_error=worker.error,
         )

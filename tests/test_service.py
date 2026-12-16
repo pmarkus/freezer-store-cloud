@@ -1,4 +1,8 @@
 """The service: what it reads from the store and what its own API returns."""
+from fastapi.testclient import TestClient
+
+from storecloud.app import create_app
+from storecloud.config import Settings
 
 
 def test_freezers_after_a_pass(worker, client):
@@ -59,6 +63,13 @@ def test_summary(worker, client):
     assert (summary["store"], summary["freezers"], summary["online"], summary["offline"]) == ("Ica Teststad", 10, 10, 0)
     assert summary["software"] == {"1.4.2": 10}
     assert summary["last_sync"] is not None and summary["sync_error"] is None
+
+
+def test_summary_reports_the_running_version(store, api, clock):
+    settings = Settings(_env_file=None, database_url="sqlite://", app_version="abc123")
+    app = create_app(settings, store_api=api, clock=clock, background=False)
+    with TestClient(app) as client:
+        assert client.get("/summary").json()["version"] == "abc123"
 
 
 def test_failed_pass_is_reported(worker, client, store):
