@@ -66,6 +66,10 @@ written.
 | `ALARM_ABOVE_C` | `-15` | Warmer than this is an alarm |
 | `DEFROST_ALARM_ABOVE_C` | `0` | The alarm limit while a freezer defrosts |
 
+Software rollouts are started with `POST /rollouts` (`{"version": "2.0.0"}`) and kept
+in memory: a restart empties the rollout list, and installs already sent keep running
+on the freezers.
+
 Keep the SQLite database on local storage. Write-ahead logging (WAL) lets the
 background worker commit a sync while the dashboard reads the previous snapshot.
 Keep the `-wal` and `-shm` files alongside the database while it is open.
@@ -89,8 +93,7 @@ None of them needs Docker or a network.
 
 - `test_baseline.py` passes today and must keep passing.
 - `test_rollout.py` belongs to the feature in
-  `docs/features/remote-software-installation.md`. **It fails today: the feature is
-  not built yet.** The feature is done when it passes.
+  `docs/features/remote-software-installation.md`. It passes; the feature is built.
 
 The fake store runs with short timings (an install takes about half a second), so a
 working rollout finishes in a few seconds. A test waiting on a rollout gives up as soon
