@@ -55,10 +55,14 @@ docker: image
 # Admin deploy on the host (store repo only). Pulls main, tests, builds the image tagged with
 # the git SHA, replaces the container `storecloud` and rolls back to the previous image when
 # /health does not answer. The .env contents are never printed.
+# DEPLOY_TIMEOUT: seconds to wait for /health (default 1800). The wait ends as soon as /health
+# answers, and at once if the new container exits (scripts/wait-healthy.sh).
+# STOP_TIMEOUT: seconds docker gives the old container to stop gracefully before it is killed.
 CONTAINER ?= storecloud
 VOLUME ?= storecloud-data
 PORT ?= 8000
-DEPLOY_WAIT ?= 30
+DEPLOY_TIMEOUT ?= 1800
+STOP_TIMEOUT ?= 30
 
 # The SHA is read in a fresh make process so that it is the commit after the pull.
 deploy:
@@ -71,25 +75,22 @@ _deploy:
 	docker build --build-arg APP_VERSION=$(SHA) -t $(CONTAINER):$(SHA) -t $(IMAGE) .
 	@if docker container inspect $(CONTAINER) >/dev/null 2>&1; then \
 		docker tag $$(docker container inspect -f '{{.Config.Image}}' $(CONTAINER)) $(CONTAINER):previous; \
+		docker stop -t $(STOP_TIMEOUT) $(CONTAINER) >/dev/null 2>&1 || true; \
 		docker rm -f $(CONTAINER) >/dev/null; \
 	fi
 	docker run -d --restart unless-stopped --name $(CONTAINER) --env-file .env \
 		-v $(VOLUME):/data -p $(PORT):8000 $(CONTAINER):$(SHA) >/dev/null
-	@i=0; until curl -fsS http://127.0.0.1:$(PORT)/health >/dev/null 2>&1; do \
-		i=$$((i+1)); \
-		if [ $$i -ge $(DEPLOY_WAIT) ]; then \
-			echo "deploy: $(SHA) does not answer on /health; logs:" >&2; \
-			docker logs --tail 50 $(CONTAINER) >&2 2>&1; \
-			docker rm -f $(CONTAINER) >/dev/null 2>&1; \
-			if docker image inspect $(CONTAINER):previous >/dev/null 2>&1; then \
-				echo "deploy: restarting the previous image" >&2; \
-				docker run -d --restart unless-stopped --name $(CONTAINER) --env-file .env \
-					-v $(VOLUME):/data -p $(PORT):8000 $(CONTAINER):previous >/dev/null; \
-			fi; \
-			exit 1; \
+	@if ! CONTAINER=$(CONTAINER) PORT=$(PORT) DEPLOY_TIMEOUT=$(DEPLOY_TIMEOUT) ./scripts/wait-healthy.sh; then \
+		echo "deploy: $(SHA) does not answer on /health; logs:" >&2; \
+		docker logs --tail 50 $(CONTAINER) >&2 2>&1; \
+		docker rm -f $(CONTAINER) >/dev/null 2>&1; \
+		if docker image inspect $(CONTAINER):previous >/dev/null 2>&1; then \
+			echo "deploy: restarting the previous image" >&2; \
+			docker run -d --restart unless-stopped --name $(CONTAINER) --env-file .env \
+				-v $(VOLUME):/data -p $(PORT):8000 $(CONTAINER):previous >/dev/null; \
 		fi; \
-		sleep 1; \
-	done
+		exit 1; \
+	fi
 	@echo "deploy: $(SHA) is running on http://localhost:$(PORT)"
 
 # Foreground poller (scripts/watch-deploy.sh): every WATCH_INTERVAL seconds it checks origin's
