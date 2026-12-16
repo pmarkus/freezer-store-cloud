@@ -100,6 +100,7 @@ defrost warms it a little. Both are computed when the API is asked.
 | `GET /freezers/{id}/readings?limit=` | Readings, newest first |
 | `GET /summary` | Counts, software versions in use, time and error of the last pass |
 | `GET /software` | Installable software, as listed by the store API |
+| `GET /energy?hours=` | Energy use, door openings and standouts per freezer (1 to 168 hours, default 24), and the store's total per hour; `502` when the store API fails |
 | `POST /rollouts` `{"version", "freezer_ids"?}` | Starts a rollout (`201`). `404` version not installable, `422` unknown freezer, `409` another rollout is running. Default: freezers not on the version. |
 | `GET /rollouts` | Rollouts, newest first |
 | `GET /rollouts/{id}` | One rollout with the state of every freezer (`404` if unknown) |

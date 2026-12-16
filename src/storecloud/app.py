@@ -1,5 +1,6 @@
 """HTTP API, dashboard and background work of the store's cloud service."""
 import logging
+import statistics
 import threading
 import time
 from collections.abc import Callable
@@ -17,7 +18,7 @@ from storecloud.config import Settings
 from storecloud.db import Database, Freezer
 from storecloud.maintenance import Approver
 from storecloud.rollouts import Rollout, RolloutRefused, Rollouts
-from storecloud.storeapi import Software, StoreApi, StoreApiError, http_client
+from storecloud.storeapi import EnergyHour, Software, StoreApi, StoreApiError, http_client
 from storecloud.sync import sync_freezers
 
 log = logging.getLogger(__name__)
@@ -97,6 +98,68 @@ def _rollout_out(rollout: Rollout) -> RolloutOut:
         id=rollout.id, version=rollout.version, state=rollout.state, created_at=_utc(rollout.created_at),
         finished_at=_utc(rollout.finished_at) if rollout.finished_at is not None else None,
         freezers=[FreezerProgressOut(freezer_id=p.freezer_id, state=p.state) for p in rollout.freezers],
+    )
+
+
+class FreezerEnergyOut(BaseModel):
+    freezer_id: str
+    name: str
+    energy_kwh: float
+    door_openings: int
+    avg_temperature_c: float
+    energy_share_pct: float
+    standout_energy: bool
+    standout_doors: bool
+
+
+class HourEnergyOut(BaseModel):
+    hour: datetime
+    energy_kwh: float
+
+
+class EnergyOut(BaseModel):
+    hours: int
+    freezers: list[FreezerEnergyOut]      # by energy_kwh, highest first
+    store_by_hour: list[HourEnergyOut]    # oldest first
+
+
+def _standout(values: dict[str, float]) -> str | None:
+    """The one freezer whose value is the maximum and at least 1.5 times the median of all freezers."""
+    if not values:
+        return None
+    top = max(values, key=values.get)
+    if values[top] > 0 and values[top] >= 1.5 * statistics.median(values.values()):
+        return top
+    return None
+
+
+def _energy_out(hours: int, rows: list[EnergyHour], names: dict[str, str]) -> EnergyOut:
+    per_freezer: dict[str, list[EnergyHour]] = {}
+    per_hour: dict[datetime, float] = {}
+    for row in rows:
+        per_freezer.setdefault(row.freezer_id, []).append(row)
+        per_hour[row.hour] = per_hour.get(row.hour, 0.0) + row.energy_kwh
+
+    totals = {fid: sum(r.energy_kwh for r in rs) for fid, rs in per_freezer.items()}
+    openings = {fid: sum(r.door_openings for r in rs) for fid, rs in per_freezer.items()}
+    grand_total = sum(totals.values())
+    energy_standout = _standout(totals)
+    doors_standout = _standout({fid: float(n) for fid, n in openings.items()})
+
+    freezers = [
+        FreezerEnergyOut(
+            freezer_id=fid, name=names.get(fid, fid), energy_kwh=round(totals[fid], 2),
+            door_openings=openings[fid],
+            avg_temperature_c=round(statistics.fmean(r.avg_temperature_c for r in per_freezer[fid]), 1),
+            energy_share_pct=round(100 * totals[fid] / grand_total, 1) if grand_total else 0.0,
+            standout_energy=fid == energy_standout, standout_doors=fid == doors_standout,
+        )
+        for fid in sorted(totals, key=lambda f: (-totals[f], f))
+    ]
+    return EnergyOut(
+        hours=hours, freezers=freezers,
+        store_by_hour=[HourEnergyOut(hour=hour, energy_kwh=round(kwh, 2))
+                       for hour, kwh in sorted(per_hour.items())],
     )
 
 
@@ -245,6 +308,16 @@ def create_app(settings: Settings | None = None, store_api: StoreApi | None = No
         if rollout is None:
             raise HTTPException(404, "unknown rollout")
         return _rollout_out(rollout)
+
+    @app.get("/energy")
+    def energy(hours: int = Query(24, ge=1, le=168)) -> EnergyOut:
+        """Energy use and door openings of the last `hours` hours, from the store API."""
+        try:
+            rows = api.energy(hours)
+        except (StoreApiError, httpx.HTTPError) as error:
+            raise HTTPException(502, str(error)) from error
+        names = {f.id: f.name for f in db.freezers()}
+        return _energy_out(hours, rows, names)
 
     @app.get("/maintenance-requests")
     def maintenance_requests(limit: int = Query(50, ge=1, le=500)) -> list[DecisionOut]:
