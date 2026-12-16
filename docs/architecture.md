@@ -22,6 +22,7 @@ except its own users, so it can run on a laptop.
 | `db.py` | Tables and `Database`, the only code that touches SQLAlchemy sessions. |
 | `sync.py` | Copies freezer states and new readings from the store API to the database. |
 | `maintenance.py` | Decides pending maintenance requests: checks the technician pass and the request. |
+| `rollouts.py` | `Rollouts`: in-memory software rollouts, carried out one pass at a time by the worker. |
 | `app.py` | `create_app`, the HTTP API, the dashboard and `Worker`, the background loop. |
 | `static/index.html` | The dashboard: one page that reads the HTTP API. |
 | `fakestore/world.py` | `FakeStore`: the ten freezers and their behaviour. |
@@ -34,11 +35,29 @@ Every `POLL_INTERVAL_SECONDS` the `Worker` does one pass:
 1. `sync_freezers`: fetch all freezer states and new readings before opening a
    write transaction. Commit them together so readers see a complete snapshot.
    If a fetch fails, the previous snapshot stays intact.
-2. `Approver.run_once`: fetch the pending maintenance requests, decide each one,
+2. `Rollouts.run_once`: for each running rollout, send the install command to the
+   freezers still `pending` and copy the state of their installs from the store API.
+   A rollout is `completed` when every freezer is `installed`, `failed` when a freezer
+   gave up.
+3. `Approver.run_once`: fetch the pending maintenance requests, decide each one,
    send the decision to the store API and record it.
 
 A failed pass is logged and shown as `sync_error` in `GET /summary`; the next pass
 tries again.
+
+Rollouts follow the store API's own rules (`docs/store-api.md`):
+
+- A freezer that is busy installing (`409 install_in_progress`) is waited for and
+  retried; it does not count as a failure.
+- `409 already_installed` means the freezer is done and counts as `installed`.
+- A `404` (unknown version or freezer) fails that freezer at once: retrying cannot help.
+- Other errors (`5xx`, network) are retried on the next pass and count as attempts. After
+  `MAX_FAILED_ATTEMPTS` (5) the freezer is `failed`; the other freezers carry on.
+- A failed read of the freezers leaves the rollouts untouched until the next pass.
+- Only one rollout runs at a time (`409` on `POST /rollouts` otherwise). Store calls
+  are made outside the lock that guards the rollouts, so API reads do not wait for them.
+- Rollouts are not persisted: after a restart the list is empty. An install already
+  sent to a freezer keeps running there.
 
 A freezer is **offline** when the store API says so or when its `last_seen` is more
 than `OFFLINE_AFTER_SECONDS` old. It has an **alarm** when it is warmer than
@@ -55,6 +74,9 @@ defrost warms it a little. Both are computed when the API is asked.
 | `GET /freezers/{id}/readings?limit=` | Readings, newest first |
 | `GET /summary` | Counts, software versions in use, time and error of the last pass |
 | `GET /software` | Installable software, as listed by the store API |
+| `POST /rollouts` `{"version", "freezer_ids"?}` | Starts a rollout (`201`). `404` version not installable, `422` unknown freezer, `409` another rollout is running. Default: freezers not on the version. |
+| `GET /rollouts` | Rollouts, newest first |
+| `GET /rollouts/{id}` | One rollout with the state of every freezer (`404` if unknown) |
 | `GET /maintenance-requests?limit=` | Decided maintenance requests, newest first |
 | `GET /` | Dashboard |
 
@@ -64,8 +86,8 @@ defrost warms it a little. Both are computed when the API is asked.
 in, so unit tests control time. Its freezers are well behaved: they are reachable and
 an install command succeeds.
 
-Hooks for tests: `enqueue_request` (a technician asks for maintenance) and
-`mint_pass`.
+Installs follow the timings in `Timings` (download, then install). Hooks for tests:
+`enqueue_request` (a technician asks for maintenance) and `mint_pass`.
 
 ## Design rules
 
@@ -76,8 +98,8 @@ Hooks for tests: `enqueue_request` (a technician asks for maintenance) and
 - Keep freezer records, readings and maintenance decisions in the database so
   they survive a service restart.
 - [Software rollouts](features/remote-software-installation.md#rollout-state) are
-  the exception. Prefer in-memory state shared by the API and background worker
-  within one app instance. No rollout tables or restart recovery are required.
+  the exception. They live in memory in `Rollouts`, shared by the API and the background
+  worker within one app instance. No rollout tables or restart recovery are required.
 - `create_app(settings, store_api=...)` is how the acceptance tests start the
   service; keep that signature.
 - Timestamps are stored as Unix seconds in UTC and returned as ISO 8601.
