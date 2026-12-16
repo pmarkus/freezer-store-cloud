@@ -70,6 +70,9 @@ Maintenance requests from technicians are approved only with a valid technician 
 (signed by the store's service desk key, for this store, within its validity) and a
 request within the freezer manual's ranges (setpoint −30 to −12 °C, defrost 5 to 60
 minutes). Everything else is rejected, and so is any request the service cannot check.
+See [`docs/maintenance-approval.md`](docs/maintenance-approval.md) for the checks, the
+known limits, the service desk procedure for paper work orders and how to review past
+decisions.
 
 Software rollouts are started with `POST /rollouts` (`{"version": "2.0.0"}`) and kept
 in memory: a restart empties the rollout list, and installs already sent keep running
@@ -112,5 +115,6 @@ make acceptance`.
 
 - `docs/store-api.md`: the store API (fixed).
 - `docs/architecture.md`: how the service is built, its HTTP API, design rules.
+- `docs/maintenance-approval.md`: how maintenance requests are approved, and how to review them.
 - `docs/rollouts.md`: software rollouts, as the service carries them out today.
 - `docs/features/`: features asked for.
