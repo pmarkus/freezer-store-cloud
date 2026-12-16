@@ -56,6 +56,17 @@ class MaintenanceDecision(Base):
     decided_at: Mapped[float] = mapped_column(Float)
 
 
+class AutoRolloutAttempt(Base):
+    """A software version the service started a rollout for by itself. Kept across restarts so
+    that a version is never started twice automatically."""
+
+    __tablename__ = "auto_rollout_attempts"
+
+    version: Mapped[str] = mapped_column(String(32), primary_key=True)
+    started_at: Mapped[float] = mapped_column(Float)
+    outcome: Mapped[str] = mapped_column(String(16))   # running, completed, failed, interrupted
+
+
 class Database:
     def __init__(self, url: str):
         options: dict[str, Any] = {}
@@ -119,6 +130,27 @@ class Database:
             query = (select(Reading).where(Reading.freezer_id == freezer_id)
                      .order_by(Reading.ts.desc()).limit(limit))
             return list(session.scalars(query))
+
+    def auto_rollout_attempts(self) -> list[AutoRolloutAttempt]:
+        """Newest first."""
+        with self.session() as session:
+            return list(session.scalars(select(AutoRolloutAttempt).order_by(AutoRolloutAttempt.started_at.desc())))
+
+    def save_auto_rollout_attempt(self, attempt: AutoRolloutAttempt) -> None:
+        with self.session() as session, session.begin():
+            session.add(attempt)
+
+    def delete_auto_rollout_attempt(self, version: str) -> None:
+        with self.session() as session, session.begin():
+            attempt = session.get(AutoRolloutAttempt, version)
+            if attempt is not None:
+                session.delete(attempt)
+
+    def update_auto_rollout_outcome(self, version: str, outcome: str) -> None:
+        with self.session() as session, session.begin():
+            attempt = session.get(AutoRolloutAttempt, version)
+            if attempt is not None:
+                attempt.outcome = outcome
 
     def save_decision(self, decision: MaintenanceDecision) -> None:
         with self.session() as session, session.begin():

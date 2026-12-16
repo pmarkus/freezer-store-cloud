@@ -13,6 +13,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from storecloud.autorollout import AutoRollout
 from storecloud.config import Settings
 from storecloud.db import Database, Freezer
 from storecloud.maintenance import Approver
@@ -104,10 +105,12 @@ class Worker:
     """Background work, one pass every poll interval: read the freezers, carry out rollouts,
     decide maintenance requests."""
 
-    def __init__(self, api: StoreApi, db: Database, clock: Callable[[], float], interval: float):
+    def __init__(self, api: StoreApi, db: Database, clock: Callable[[], float], interval: float,
+                 auto_rollout: bool = False):
         self.api, self.db, self.clock, self.interval = api, db, clock, interval
         self.approver = Approver(api, db, clock)
         self.rollouts = Rollouts(api, clock)
+        self.auto_rollout = AutoRollout(api, db, self.rollouts, clock, enabled=auto_rollout)
         self.store_name: str | None = None
         self.last_sync: float | None = None
         self.error: str | None = None
@@ -120,6 +123,7 @@ class Worker:
                 self.store_name = self.api.store().name
             sync_freezers(self.api, self.db)
             self.rollouts.run_once()
+            self.auto_rollout.run_once()   # after the rollouts, so a finished one is recorded in this pass
             self.approver.run_once()
             self.last_sync, self.error = self.clock(), None
         except Exception as error:  # noqa: BLE001 - the loop must survive any failed pass
@@ -148,7 +152,7 @@ def create_app(settings: Settings | None = None, store_api: StoreApi | None = No
     settings = settings or Settings()
     api = store_api or StoreApi(http_client(settings.store_api_url, settings.store_api_token))
     db = Database(settings.database_url)
-    worker = Worker(api, db, clock, settings.poll_interval_seconds)
+    worker = Worker(api, db, clock, settings.poll_interval_seconds, auto_rollout=settings.auto_rollout)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):

@@ -78,6 +78,45 @@ The calls are listed in `docs/architecture.md`. The rollout ones:
 `POST /rollouts` answers `404` when the version is not installable, `422` when a freezer
 id is unknown, and `409` when another rollout is running.
 
+## Automatic rollouts
+
+With `AUTO_ROLLOUT=true` (default `false`, see `.env.example`) the worker starts a rollout by
+itself. Each pass, after the freezers were read and the running rollouts advanced:
+
+1. It takes the highest release version any freezer runs (the installed version). Unknown
+   or unparsable versions are ignored. If no freezer is known yet, it does nothing.
+2. It reads `GET /software` and takes the highest version that is
+   - a release version (PEP 440, compared with the `packaging` library; pre-releases such as
+     `2.0.0rc1` and unparsable names are ignored),
+   - strictly newer than the installed version (never a downgrade), and
+   - not attempted before.
+3. It records the version as attempted in the database, then starts a rollout for that version
+   covering the freezers not on it (the same rollout as `POST /rollouts`).
+
+Rules:
+
+- **One rollout at a time.** While any rollout runs, nothing is started automatically; a
+  manual rollout also blocks the automatic one.
+- **Each version once.** A version whose rollout failed, or left freezers not installed, is not
+  retried. A newer version may be attempted. The attempt is kept in the database
+  (`auto_rollout_attempts`), so a restart neither retries a failed version nor re-rolls one that
+  completed. A rollout that was still running at a restart is recorded as `interrupted` and is
+  not resumed.
+- **Logged.** Every decision is logged with the version and the reason (started, not
+  newer, not retried, skipped because a rollout runs, store not readable). Logs contain no
+  tokens.
+
+Limits:
+
+- A version is judged by the freezers' software version as the store reports it: the highest
+  version any freezer runs. One freezer on an old version does not hold the others back.
+- Only the newest version is taken per pass; older offered versions are never installed
+  automatically.
+- The automatic rollout has no approval step: it installs as soon as the store lists a newer
+  version. Leave `AUTO_ROLLOUT` off where a person must approve each release.
+- Automatic rollouts are not shown on the dashboard. Their attempts are in the database
+  table `auto_rollout_attempts` and in the log.
+
 ## Items of concern
 
 - The feature request lists `pending` → `sent` → `downloading` → `installing` →

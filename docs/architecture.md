@@ -23,6 +23,7 @@ except its own users, so it can run on a laptop.
 | `sync.py` | Copies freezer states and new readings from the store API to the database. |
 | `maintenance.py` | Decides pending maintenance requests: checks the technician pass (signature, issuer, audience, times, technician) and the request (action, parameters, ranges). Fails closed. |
 | `rollouts.py` | `Rollouts`: in-memory software rollouts, carried out one pass at a time by the worker. |
+| `autorollout.py` | `AutoRollout`: with `AUTO_ROLLOUT` on, starts a rollout for the newest offered release newer than any freezer runs, once per version. Uses `Rollouts`. |
 | `app.py` | `create_app`, the HTTP API, the dashboard and `Worker`, the background loop. |
 | `static/index.html` | The dashboard: one page that reads the HTTP API. |
 | `fakestore/world.py` | `FakeStore`: the ten freezers and their behaviour. |
@@ -39,7 +40,10 @@ Every `POLL_INTERVAL_SECONDS` the `Worker` does one pass:
    freezers still `pending` and copy the state of their installs from the store API.
    A rollout is `completed` when every freezer is `installed`, `failed` when a freezer
    gave up.
-3. `Approver.run_once`: fetch the pending maintenance requests, decide each one,
+3. `AutoRollout.run_once` (only with `AUTO_ROLLOUT=true`): may start one rollout for a
+   newer version, recorded in `auto_rollout_attempts` before it starts. It runs after step 2,
+   so a rollout that finishes in this pass is recorded as finished.
+4. `Approver.run_once`: fetch the pending maintenance requests, decide each one,
    send the decision to the store API and record it.
 
 A failed pass is logged and shown as `sync_error` in `GET /summary`; the next pass
@@ -58,6 +62,8 @@ Rollouts follow the store API's own rules (`docs/store-api.md`):
   are made outside the lock that guards the rollouts, so API reads do not wait for them.
 - Rollouts are not persisted: after a restart the list is empty. An install already
   sent to a freezer keeps running there.
+- Automatic rollouts (`autorollout.py`) follow the same rules and are persisted only as
+  attempts per version, in the database: a restart does not retry or re-roll a version.
 
 ### Approval of maintenance requests
 
@@ -121,8 +127,8 @@ Installs follow the timings in `Timings` (download, then install). Hooks for tes
 - Logic takes its clock and its `StoreApi` as parameters, so tests need no network
   and no waiting.
 - Background work starts in the lifespan of the app and stops with it.
-- Keep freezer records, readings and maintenance decisions in the database so
-  they survive a service restart.
+- Keep freezer records, readings, maintenance decisions and automatic rollout attempts in
+  the database so they survive a service restart.
 - [Software rollouts](features/remote-software-installation.md#rollout-state) are
   the exception. They live in memory in `Rollouts`, shared by the API and the background
   worker within one app instance. No rollout tables or restart recovery are required.
