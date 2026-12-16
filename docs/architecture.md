@@ -97,6 +97,19 @@ than `OFFLINE_AFTER_SECONDS` old. It has an **alarm** when it is warmer than
 `ALARM_ABOVE_C`; while it defrosts the limit is `DEFROST_ALARM_ABOVE_C`, because a
 defrost warms it a little. Both are computed when the API is asked.
 
+## Deploy
+
+`make deploy` (admin, host only; see the README) replaces the container and waits for
+`GET /health` with `scripts/wait-healthy.sh`. The wait is bounded by `DEPLOY_TIMEOUT` (default
+1800 s) and returns as soon as `/health` answers. A container that has exited or died fails the
+deploy at once. On timeout the previous image is restarted. The old container gets `STOP_TIMEOUT`
+(default 30 s) to stop. The poller `scripts/watch-deploy.sh` runs one deploy at a time, and a
+failed SHA is not retried until origin gets a new commit.
+
+The service starts answering `/health` without waiting for the store: the `Worker` runs its first
+pass in a background thread started by the lifespan, and `sync_freezers` does not gate the route.
+The database tables are created in `create_app` before the server accepts connections.
+
 ## HTTP API of the service
 
 | Call | Returns |

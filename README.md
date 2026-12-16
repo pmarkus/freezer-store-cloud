@@ -108,16 +108,24 @@ nothing is daemonised. It refuses to start on a dirty checkout or on a branch ot
 default. A failed deploy keeps the old service; the poller retries only when origin gets a new
 commit. Settings: `WATCH_INTERVAL`, and `WATCH_DEPLOY_CMD` (default `make deploy`, split on
 whitespace, never evaluated by a shell). `WATCH_ONCE=1` checks once and exits.
-Tests: `tests/test_watch_deploy.py` (temp git repos, stub deploy command, no Docker).
+Tests: `tests/test_watch_deploy.py` (temp git repos, stub deploy command, no Docker), and
+`tests/test_wait_healthy.py` (stub `docker` and `curl`, short timeouts).
 
 ### Deploy on the host (admin)
 
 `make deploy` pulls `main` (fast-forward only), runs `make test lint` and builds the image
 tagged with the git SHA and `storecloud:local`. It then replaces the container `storecloud`
 (detached, `--restart unless-stopped`, `.env`, volume `storecloud-data`, port 8000) and waits
-for `GET /health`. If the new container does not answer, it prints the logs, restarts the
-previous image (`storecloud:previous`) and exits non-zero. `GET /summary` reports the running
-SHA as `version`. The `.env` contents are never printed.
+for `GET /health`. The old container gets `STOP_TIMEOUT` seconds (default 30) to stop before it is
+killed. The wait lasts up to `DEPLOY_TIMEOUT` seconds (default 1800, 30 minutes): it returns as
+soon as `/health` answers (polled every 2 seconds by `scripts/wait-healthy.sh`), and fails at once
+if the new container exits. If the new container does not answer in time, it prints the logs,
+restarts the previous image (`storecloud:previous`) and exits non-zero. `GET /summary` reports the
+running SHA as `version`. The `.env` contents are never printed.
+
+Example: `make deploy DEPLOY_TIMEOUT=600 STOP_TIMEOUT=60`. The watcher's `WATCH_INTERVAL` is not
+affected by these settings; a deploy that runs longer than one interval is not overlapped, because
+the watcher waits for the deploy command to finish before its next check.
 
 ## Acceptance tests
 
