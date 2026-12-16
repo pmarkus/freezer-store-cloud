@@ -92,8 +92,18 @@ Keep the `-wal` and `-shm` files alongside the database while it is open.
 | `make acceptance` | Acceptance tests: the running service against the fake store, in one process |
 | `make dev` | Fake store and service together |
 | `make run` | Service against the store in `.env` |
+| `make deploy` | Admin on the host: pull `main`, test, build, replace the container `storecloud` |
 
 None of them needs Docker or a network.
+
+### Deploy on the host (admin)
+
+`make deploy` pulls `main` (fast-forward only), runs `make test lint` and builds the image
+tagged with the git SHA and `storecloud:local`. It then replaces the container `storecloud`
+(detached, `--restart unless-stopped`, `.env`, volume `storecloud-data`, port 8000) and waits
+for `GET /health`. If the new container does not answer, it prints the logs, restarts the
+previous image (`storecloud:previous`) and exits non-zero. `GET /summary` reports the running
+SHA as `version`. The `.env` contents are never printed.
 
 ## Acceptance tests
 

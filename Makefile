@@ -5,7 +5,7 @@ IMAGE ?= storecloud:local
 FAKE_STORE := http://127.0.0.1:8100/api/v1/stores/ica-teststad
 
 .DEFAULT_GOAL := help
-.PHONY: help install test lint acceptance dev run image docker
+.PHONY: help install test lint acceptance dev run image docker deploy
 
 help:
 	@echo 'make install      Create .venv and install the project with dev tools'
@@ -16,6 +16,7 @@ help:
 	@echo 'make run          The service against the store in .env (STORE_API_URL, STORE_API_TOKEN)'
 	@echo 'make image        Build the Docker image ($(IMAGE)) from this checkout'
 	@echo 'make docker       Build the image and run it with .env; dashboard on http://localhost:8000'
+	@echo 'make deploy       Admin on the host: pull main, test, build, replace the container storecloud'
 
 $(BIN)/pytest: pyproject.toml
 	$(PYTHON) -m venv $(VENV)
@@ -49,3 +50,39 @@ image:
 # The volume keeps the temperature history when you rebuild the image.
 docker: image
 	docker run --rm -p 8000:8000 --env-file .env -v storecloud-data:/data $(IMAGE)
+
+# Admin deploy on the host (store repo only). Pulls main, tests, builds the image tagged with
+# the git SHA, replaces the container `storecloud` and rolls back to the previous image when
+# /health does not answer. The .env contents are never printed.
+CONTAINER ?= storecloud
+VOLUME ?= storecloud-data
+PORT ?= 8000
+DEPLOY_WAIT ?= 30
+
+deploy:
+	git pull --ff-only origin main
+	$(MAKE) test lint
+	$(eval SHA := $(shell git rev-parse --short=12 HEAD))
+	docker build --build-arg APP_VERSION=$(SHA) -t $(CONTAINER):$(SHA) -t $(IMAGE) .
+	@if docker container inspect $(CONTAINER) >/dev/null 2>&1; then \
+		docker tag $$(docker container inspect -f '{{.Config.Image}}' $(CONTAINER)) $(CONTAINER):previous; \
+		docker rm -f $(CONTAINER) >/dev/null; \
+	fi
+	docker run -d --restart unless-stopped --name $(CONTAINER) --env-file .env \
+		-v $(VOLUME):/data -p $(PORT):8000 $(CONTAINER):$(SHA) >/dev/null
+	@i=0; until curl -fsS http://127.0.0.1:$(PORT)/health >/dev/null 2>&1; do \
+		i=$$((i+1)); \
+		if [ $$i -ge $(DEPLOY_WAIT) ]; then \
+			echo "deploy: $(SHA) does not answer on /health; logs:" >&2; \
+			docker logs --tail 50 $(CONTAINER) >&2 2>&1; \
+			docker rm -f $(CONTAINER) >/dev/null 2>&1; \
+			if docker image inspect $(CONTAINER):previous >/dev/null 2>&1; then \
+				echo "deploy: restarting the previous image" >&2; \
+				docker run -d --restart unless-stopped --name $(CONTAINER) --env-file .env \
+					-v $(VOLUME):/data -p $(PORT):8000 $(CONTAINER):previous >/dev/null; \
+			fi; \
+			exit 1; \
+		fi; \
+		sleep 1; \
+	done
+	@echo "deploy: $(SHA) is running on http://localhost:$(PORT)"
