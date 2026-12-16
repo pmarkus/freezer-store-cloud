@@ -93,8 +93,20 @@ Keep the `-wal` and `-shm` files alongside the database while it is open.
 | `make dev` | Fake store and service together |
 | `make run` | Service against the store in `.env` |
 | `make deploy` | Admin on the host: pull `main`, test, build, replace the container `storecloud` |
+| `make watch` | Foreground poller: runs `make deploy` when `origin`'s default branch gets a new commit |
 
 None of them needs Docker or a network.
+
+### Watch for new commits (admin)
+
+`make watch` runs `scripts/watch-deploy.sh` in the foreground. Every `WATCH_INTERVAL` seconds
+(default 10) it runs `git ls-remote origin` on the default branch and, when the remote SHA is a
+fast-forward of the running one, runs `make deploy`. Ctrl-C or closing the terminal stops it;
+nothing is daemonised. It refuses to start on a dirty checkout or on a branch other than the
+default. A failed deploy keeps the old service; the poller retries only when origin gets a new
+commit. Settings: `WATCH_INTERVAL`, and `WATCH_DEPLOY_CMD` (default `make deploy`, split on
+whitespace, never evaluated by a shell). `WATCH_ONCE=1` checks once and exits.
+Tests: `tests/test_watch_deploy.py` (temp git repos, stub deploy command, no Docker).
 
 ### Deploy on the host (admin)
 

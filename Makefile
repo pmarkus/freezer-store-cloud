@@ -5,7 +5,7 @@ IMAGE ?= storecloud:local
 FAKE_STORE := http://127.0.0.1:8100/api/v1/stores/ica-teststad
 
 .DEFAULT_GOAL := help
-.PHONY: help install test lint acceptance dev run image docker deploy
+.PHONY: help install test lint acceptance dev run image docker deploy watch
 
 help:
 	@echo 'make install      Create .venv and install the project with dev tools'
@@ -17,6 +17,7 @@ help:
 	@echo 'make image        Build the Docker image ($(IMAGE)) from this checkout'
 	@echo 'make docker       Build the image and run it with .env; dashboard on http://localhost:8000'
 	@echo 'make deploy       Admin on the host: pull main, test, build, replace the container storecloud'
+	@echo 'make watch       Foreground poller: runs make deploy when origin/main gets a new commit (WATCH_INTERVAL=10)'
 
 $(BIN)/pytest: pyproject.toml
 	$(PYTHON) -m venv $(VENV)
@@ -86,3 +87,11 @@ deploy:
 		sleep 1; \
 	done
 	@echo "deploy: $(SHA) is running on http://localhost:$(PORT)"
+
+# Foreground poller (scripts/watch-deploy.sh): every WATCH_INTERVAL seconds it checks origin's
+# default branch and runs WATCH_DEPLOY_CMD (default `make deploy`) when it has a new commit.
+# Ctrl-C or closing the terminal stops it. Nothing is daemonised.
+WATCH_INTERVAL ?= 10
+
+watch:
+	WATCH_INTERVAL=$(WATCH_INTERVAL) ./scripts/watch-deploy.sh
