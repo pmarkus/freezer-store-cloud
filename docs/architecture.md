@@ -24,6 +24,7 @@ except its own users, so it can run on a laptop.
 | `maintenance.py` | Decides pending maintenance requests: checks the technician pass (signature, issuer, audience, times, technician) and the request (action, parameters, ranges). Fails closed. |
 | `rollouts.py` | `Rollouts`: in-memory software rollouts, carried out one pass at a time by the worker. |
 | `app.py` | `create_app`, the HTTP API, the dashboard and `Worker`, the background loop. |
+| `energy.py` | Energy screen data: per-freezer sums, energy share, standout freezers (1.5x the median, the maximum) and the store total per hour. Used by `GET /energy`. |
 | `static/index.html` | The dashboard: one page that reads the HTTP API. |
 | `fakestore/world.py` | `FakeStore`: the ten freezers and their behaviour. |
 | `fakestore/app.py` | The store API served from a `FakeStore`; `in_process_api` for tests. |
@@ -104,6 +105,7 @@ defrost warms it a little. Both are computed when the API is asked.
 | `GET /rollouts` | Rollouts, newest first |
 | `GET /rollouts/{id}` | One rollout with the state of every freezer (`404` if unknown) |
 | `GET /maintenance-requests?limit=` | Decided maintenance requests, newest first |
+| `GET /energy?hours=` | Energy per freezer over the last `hours` (1 to 168, default 24), the store total per hour. Calls `StoreApi.energy`; a store error is `502`. See [`energy.md`](energy.md). |
 | `GET /` | Dashboard |
 
 ## The fake store
