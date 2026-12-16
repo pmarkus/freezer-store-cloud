@@ -5,7 +5,7 @@ IMAGE ?= storecloud:local
 FAKE_STORE := http://127.0.0.1:8100/api/v1/stores/ica-teststad
 
 .DEFAULT_GOAL := help
-.PHONY: help install test lint acceptance dev run image docker deploy watch
+.PHONY: help install test lint acceptance dev run image docker deploy watch _deploy
 
 help:
 	@echo 'make install      Create .venv and install the project with dev tools'
@@ -60,9 +60,13 @@ VOLUME ?= storecloud-data
 PORT ?= 8000
 DEPLOY_WAIT ?= 30
 
+# The SHA is read in a fresh make process so that it is the commit after the pull.
 deploy:
 	git pull --ff-only origin main
 	$(MAKE) test lint
+	$(MAKE) --no-print-directory _deploy
+
+_deploy:
 	$(eval SHA := $(shell git rev-parse --short=12 HEAD))
 	docker build --build-arg APP_VERSION=$(SHA) -t $(CONTAINER):$(SHA) -t $(IMAGE) .
 	@if docker container inspect $(CONTAINER) >/dev/null 2>&1; then \
